@@ -24,10 +24,7 @@ constexpr uint8_t STEP_PATTERN[] = {
     0b0010, 0b0011, 0b0001, 0b1001
 };
 
-constexpr uint32_t JOG_STEP_INTERVAL_US = 5000;
-
 volatile int32_t target_steps = 0;
-volatile bool jog_mode = false;
 volatile int32_t position_steps = 0;
 int8_t step_index = 0;
 volatile bool motor_running = false;
@@ -55,10 +52,13 @@ void motor_core1()
 {
     flash_safe_execute_core_init();
     float speed_steps_per_second = MIN_SPEED_STEPS_PER_SECOND;
+    int previous_direction = 0;
     while (true) {
         int32_t requested_target = target_steps;
         if (requested_target == position_steps) {
             motor_running = false;
+            speed_steps_per_second = MIN_SPEED_STEPS_PER_SECOND;
+            previous_direction = 0;
             release_motor();
             sleep_us(1000);
             continue;
@@ -71,11 +71,10 @@ void motor_core1()
                 break;
             }
             const int direction = requested_target > position_steps ? 1 : -1;
-            if (jog_mode) {
-                step_motor(direction);
-                sleep_us(JOG_STEP_INTERVAL_US);
-                continue;
+            if (direction != previous_direction && previous_direction != 0) {
+                speed_steps_per_second = MIN_SPEED_STEPS_PER_SECOND;
             }
+            previous_direction = direction;
             const int32_t remaining_steps = requested_target > position_steps
                 ? requested_target - position_steps
                 : position_steps - requested_target;
@@ -102,6 +101,9 @@ void motor_core1()
             }
 
             step_motor(direction);
+            if (position_steps == target_steps) {
+                break;
+            }
             sleep_us(static_cast<uint32_t>(1000000.0f / speed_steps_per_second));
         }
 
@@ -149,13 +151,11 @@ void motor_set_target(int32_t target)
 
 void motor_set_target_steps(int32_t target)
 {
-    jog_mode = false;
     target_steps = target;
 }
 
 void motor_set_jog_target_steps(int32_t target)
 {
-    jog_mode = true;
     target_steps = target;
 }
 
